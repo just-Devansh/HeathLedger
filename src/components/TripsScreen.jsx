@@ -38,7 +38,7 @@ function getPlaceholder(title) {
 }
 
 export default function TripsScreen({
-  trips, expenses, categories,
+  trips, expenses, categories, initialTripId,
   onSaveTrip, onDeleteTrip,
   onAddExpenseToTrip,
   onClose, onPushOverlay, onSyncBack,
@@ -51,7 +51,21 @@ export default function TripsScreen({
   const histDepth      = useRef(0)
   const isUIBack       = useRef(false)
   const selectedRef    = useRef(null)
+  const didInit        = useRef(false)
   useEffect(() => { selectedRef.current = selectedTrip }, [selectedTrip])
+
+  // When opened directly on a specific trip (Home status badge / Trips header
+  // button on an active trip), jump straight into that trip's detail using the
+  // same path a tap would take, so back-navigation stays consistent.
+  useEffect(() => {
+    if (didInit.current) return
+    didInit.current = true
+    if (initialTripId) {
+      const t = (trips ?? []).find(x => x.id === initialTripId)
+      if (t) openTrip(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Register the back handler so App.jsx can delegate popstate to us.
   useEffect(() => {

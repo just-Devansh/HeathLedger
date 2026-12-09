@@ -1,8 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { ArrowLeft, ChevronRight, X, Sparkles } from 'lucide-react'
+import { ArrowLeft, ChevronRight, X, ScrollText } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import ExpenseList from './ExpenseList'
-import InsightsScreen from './InsightsScreen'
+import MonthlySnapshot from './MonthlySnapshot'
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -35,13 +35,11 @@ function EmptyState({ label }) {
 
 export default function HistoryScreen({ expenses, categories, onClose, onClosedByUI, onEdit, onDelete, onRegisterBackHandler, onLongPress }) {
   const { theme } = useTheme()
+  // Navigation chain: years → months → snapshot (monthly summary, default) → expenses
   const [view, setView] = useState('years')
   const [selectedYear, setSelectedYear] = useState(null)
   const [selectedMonth, setSelectedMonth] = useState(null)
   const [slideDir, setSlideDir] = useState('forward')
-  const [showInsights, setShowInsights] = useState(false)
-  const showInsightsRef = useRef(false)
-  useEffect(() => { showInsightsRef.current = showInsights }, [showInsights])
 
   // Tracks how many history entries this component pushed (for internal nav).
   const histDepth = useRef(0)
@@ -66,16 +64,12 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
         isUIBack.current = false
         return
       }
-      // Close insights overlay first — do NOT navigate in the history views.
-      if (showInsightsRef.current) {
-        setShowInsights(false)
-        if (histDepth.current > 0) histDepth.current--
-        return
-      }
       const v = viewRef.current
       if (v !== 'years') {
         setSlideDir('back')
         if (v === 'expenses') {
+          setView('snapshot')
+        } else if (v === 'snapshot') {
           setView('months')
           setSelectedMonth(null)
         } else {
@@ -141,29 +135,23 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
   function goToMonth(month) {
     setSlideDir('forward')
     setSelectedMonth(month)
+    setView('snapshot')
+    histDepth.current++
+    history.pushState({ heathLedger: 'historyView', depth: histDepth.current }, '')
+  }
+
+  function goToExpenses() {
+    setSlideDir('forward')
     setView('expenses')
     histDepth.current++
     history.pushState({ heathLedger: 'historyView', depth: histDepth.current }, '')
   }
 
-  function openInsights() {
-    setShowInsights(true)
-    histDepth.current++
-    history.pushState({ heathLedger: 'historyInsights', depth: histDepth.current }, '')
-  }
-
-  function closeInsights() {
-    setShowInsights(false)
-    if (histDepth.current > 0) {
-      histDepth.current--
-      isUIBack.current = true
-      history.back()
-    }
-  }
-
   function goBack() {
     setSlideDir('back')
     if (view === 'expenses') {
+      setView('snapshot')
+    } else if (view === 'snapshot') {
       setView('months')
       setSelectedMonth(null)
     } else {
@@ -264,18 +252,18 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
                   </h1>
                 </div>
               </div>
-              {view === 'expenses' && monthExpenses.length > 0 && (
+              {view === 'snapshot' && monthExpenses.length > 0 && (
                 <button
-                  onClick={openInsights}
+                  onClick={goToExpenses}
                   className="btn-settings w-9 h-9 flex items-center justify-center rounded-full flex-shrink-0"
                   style={{
                     background: theme.surface,
                     border: `1px solid ${theme.border}`,
                     color: theme.primary,
                   }}
-                  aria-label="Insights"
+                  aria-label="View all expenses for this month"
                 >
-                  <Sparkles size={16} />
+                  <ScrollText size={16} />
                 </button>
               )}
             </div>
@@ -382,6 +370,19 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
               )
           )}
 
+          {view === 'snapshot' && (
+            monthExpenses.length === 0
+              ? <EmptyState label="no expenses this month" />
+              : (
+                <MonthlySnapshot
+                  monthExpenses={monthExpenses}
+                  categories={categories}
+                  year={selectedYear}
+                  month={selectedMonth}
+                />
+              )
+          )}
+
           {view === 'expenses' && (
             monthExpenses.length === 0
               ? <EmptyState label="no expenses this month" />
@@ -392,6 +393,7 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
                   onEdit={onEdit}
                   onDelete={onDelete}
                   onLongPress={onLongPress}
+                  showDayTotals
                 />
               )
           )}
@@ -399,16 +401,6 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
 
       </div>
     </div>
-
-    {showInsights && (
-      <InsightsScreen
-        expenses={monthExpenses}
-        categories={categories}
-        year={selectedYear}
-        month={selectedMonth}
-        onClose={closeInsights}
-      />
-    )}
     </>
   )
 }

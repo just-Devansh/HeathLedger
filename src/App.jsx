@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { Settings, Clock } from 'lucide-react'
+import { Settings, Clock, Compass } from 'lucide-react'
 import {
   loadExpenses, loadCategories, loadRecurringRules, loadQuickActions,
   loadTrips, saveTrip, deleteTrip,
@@ -7,8 +7,12 @@ import {
   saveRecurringRules, migrateExpensesToCategoryIds,
 } from './utils/storage'
 import { syncRecurringExpenses } from './utils/recurringExpenses'
-import { getDriveEnabled, getLastBackupTime, getStoredToken, isTokenValid } from './utils/driveAuth'
-import { performBackup as drivePerformBackup } from './utils/driveBackup'
+import { getActiveTrip } from './utils/trips'
+import {
+  getDriveEnabled, getLastBackupTime, getStoredToken, isTokenValid,
+  tokenHasDriveFile, getUploadedImageMonths, addUploadedImageMonth,
+} from './utils/driveAuth'
+import { performBackup as drivePerformBackup, uploadMonthlyImage } from './utils/driveBackup'
 import { useTheme } from './context/ThemeContext'
 import AddExpenseModal from './components/AddExpenseModal'
 import ExpenseList from './components/ExpenseList'
@@ -19,7 +23,7 @@ import HistoryScreen from './components/HistoryScreen'
 import TripsScreen from './components/TripsScreen'
 import PageHeader from './components/PageHeader'
 import ExpenseDetailsSheet from './components/ExpenseDetailsSheet'
-import { monthYearLabel } from './utils/dateFormat'
+import { monthYearLabel, monthName } from './utils/dateFormat'
 
 const FILTERS = ['Today', 'Week', 'Month']
 
@@ -63,7 +67,7 @@ function ChartIcon({ active, primary, secondary, gradEnd, muted }) {
 }
 
 export default function App() {
-  const { theme, setTheme, setDark } = useTheme()
+  const { theme, isDark, paletteId, setTheme, setDark } = useTheme()
 
   // All data starts empty; populated async from IndexedDB.
   const [isLoading, setIsLoading]       = useState(true)
@@ -103,17 +107,27 @@ export default function App() {
       setTrips(tripsData)
       setIsLoading(false)
 
-      // Auto-backup: silently upload to Drive if >7 days since last backup and token is valid.
-      // Runs after UI renders so it never blocks the app.
+      // Auto-backup: silently maintain the Drive backups after UI renders so it
+      // never blocks the app. Two independent tasks:
+      //   1. JSON data backup — at most once per 7 days.
+      //   2. Monthly summary image — one PNG per completed month (month-end
+      //      catch-up; a PWA can't run while closed, so we reconcile on open).
       ;(async () => {
         try {
           const [isDriveOn, lastBt, token] = await Promise.all([
             getDriveEnabled(), getLastBackupTime(), getStoredToken(),
           ])
           if (!isDriveOn || !isTokenValid(token)) return
+
+          // 1 — JSON backup (throttled).
           const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000
-          if (lastBt && Date.now() - new Date(lastBt).getTime() < SEVEN_DAYS) return
-          await drivePerformBackup(token.access_token)
+          if (!(lastBt && Date.now() - new Date(lastBt).getTime() < SEVEN_DAYS)) {
+            try { await drivePerformBackup(token.access_token) } catch { /* keep going */ }
+          }
+
+          // 2 — Monthly summary images (needs drive.file; silently no-ops on
+          // pre-image tokens until the user reconnects once).
+          await syncMonthlyImages(token, finalExpenses, cats)
         } catch { /* silent — user will see stale timestamp in Settings */ }
       })()
     }
@@ -126,6 +140,7 @@ export default function App() {
   const [radialOpen, setRadialOpen]             = useState(false)
   const [showCategoryManager, setShowCategoryManager] = useState(false)
   const [showTrips, setShowTrips]               = useState(false)
+  const [tripsInitialId, setTripsInitialId]     = useState(null)
   const [filter, setFilter]                     = useState('Today')
   const [activeTab, setActiveTab]               = useState('expenses')
   const [toast, setToast]                       = useState({ visible: false, message: '' })
@@ -382,6 +397,59 @@ export default function App() {
   const monthExpenses = useMemo(() => filterExpenses(expenses, 'Month'), [expenses])
   const filterIndex   = FILTERS.indexOf(filter)
 
+  // The trip (if any) whose date range covers today — drives the Home status
+  // badge and the auto-association default in the Add-Expense modal.
+  const activeTrip = useMemo(() => getActiveTrip(trips), [trips])
+
+  function openTrips(initialId = null) {
+    setTripsInitialId(initialId)
+    setShowTrips(true)
+    pushOverlay()
+  }
+
+  // Backs up one PNG per completed month to Drive's Monthly Summaries folder.
+  // Idempotent: skips months already recorded locally, and uploadMonthlyImage
+  // skips any that already exist in Drive (covers multi-device / interrupted runs).
+  // Only completed months (strictly before the current month) are eligible, so an
+  // in-progress month is never uploaded. To bound work per launch we backfill the
+  // most recent few pending months; older ones fill in across subsequent opens.
+  async function syncMonthlyImages(token, allExpenses, cats) {
+    if (!tokenHasDriveFile(token)) return  // pre-image token — works after reconnect
+
+    const now = new Date()
+    const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+
+    const monthsWithData = new Set()
+    for (const e of allExpenses) {
+      const d = new Date(e.date)
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      if (key < currentKey) monthsWithData.add(key)
+    }
+    if (monthsWithData.size === 0) return
+
+    const done = await getUploadedImageMonths()
+    const pending = [...monthsWithData].filter(k => !done.includes(k)).sort()
+    if (pending.length === 0) return
+
+    const toProcess = pending.slice(-3)  // most recent few this launch
+    const { renderMonthlyImageBlob } = await import('./utils/generateImage')
+
+    for (const key of toProcess) {
+      try {
+        const [y, m] = key.split('-').map(Number)
+        const monthDate = new Date(y, m - 1, 1)
+        const { blob } = await renderMonthlyImageBlob({
+          expenses: allExpenses, categories: cats, theme, isDark,
+          paletteActive: !!paletteId, monthDate,
+        })
+        if (!blob) continue
+        const filename = `Heath Ledger - ${monthName(monthDate)} ${y}.png`
+        await uploadMonthlyImage(token.access_token, filename, blob)
+        await addUploadedImageMonth(key)
+      } catch { /* leave unrecorded → retried next launch */ }
+    }
+  }
+
   // Invisible splash while IndexedDB loads — same bg as app so there is no flash.
   if (isLoading) {
     return <div className="fixed inset-0" style={{ background: theme.pageBg }} />
@@ -403,10 +471,18 @@ export default function App() {
             <PageHeader
               animate
               label="Heath Ledger ✦"
-              title="Phirse Kharcha?"
+              title="Phir Aagaya?"
               subtitle={currentMonth()}
               right={
                 <div className="flex items-center gap-2 mt-1">
+                  <button
+                    onClick={() => openTrips(null)}
+                    className="btn-settings w-9 h-9 flex items-center justify-center rounded-full"
+                    style={{ background: theme.surface, border: `1px solid ${theme.border}`, color: theme.secondary }}
+                    aria-label="View trips"
+                  >
+                    <Compass size={18} />
+                  </button>
                   <button
                     onClick={() => { setActiveTab('history'); setRadialOpen(false); pushOverlay() }}
                     className="btn-settings w-9 h-9 flex items-center justify-center rounded-full"
@@ -467,6 +543,31 @@ export default function App() {
                 ))}
               </div>
             </PageHeader>
+
+            {activeTrip && (
+              <button
+                onClick={() => openTrips(activeTrip.id)}
+                className="flex items-center gap-2 mt-3 px-3 py-1.5 rounded-full active:scale-[0.98] transition-transform"
+                style={{
+                  background: 'rgba(34,197,94,0.12)',
+                  border: '1px solid rgba(34,197,94,0.30)',
+                }}
+                aria-label={`On a trip: ${activeTrip.title}. Open trip.`}
+              >
+                <span
+                  style={{
+                    width: 7, height: 7, borderRadius: '50%', flexShrink: 0,
+                    background: '#22c55e', boxShadow: '0 0 0 3px rgba(34,197,94,0.18)',
+                  }}
+                />
+                <span
+                  className="text-xs font-semibold truncate"
+                  style={{ color: isDark ? '#4ade80' : '#15803d', maxWidth: 240 }}
+                >
+                  On a Trip · {activeTrip.title}
+                </span>
+              </button>
+            )}
           </div>
 
           <div style={{ flex: 1, overflow: 'hidden' }}>
@@ -493,6 +594,7 @@ export default function App() {
                       onEdit={openEdit}
                       onDelete={handleDeleteExpense}
                       onLongPress={setDetailsExpense}
+                      showDayTotals={i !== 0}
                     />
                   </div>
                 </div>
@@ -506,11 +608,9 @@ export default function App() {
         <SummaryScreen
           expenses={expenses}
           categories={categories}
-          trips={trips}
           onDrilldownOpen={pushOverlay}
           onDrilldownClose={syncHistoryBack}
           onRegisterDrilldownClose={fn => { summaryDrilldownCloseRef.current = fn }}
-          onOpenTrips={() => { setShowTrips(true); pushOverlay() }}
           onLongPress={setDetailsExpense}
         />
       )}
@@ -621,10 +721,11 @@ export default function App() {
           trips={trips}
           expenses={expenses}
           categories={categories}
+          initialTripId={tripsInitialId}
           onSaveTrip={handleSaveTrip}
           onDeleteTrip={handleDeleteTrip}
           onAddExpenseToTrip={handleAddExpenseToTrip}
-          onClose={() => { setShowTrips(false); syncHistoryBack() }}
+          onClose={() => { setShowTrips(false); setTripsInitialId(null); syncHistoryBack() }}
           onPushOverlay={pushOverlay}
           onSyncBack={syncHistoryBack}
           onRegisterBackHandler={fn => { tripsBackRef.current = fn }}
@@ -645,15 +746,13 @@ export default function App() {
       {(showModal || editExpense) && (
         <AddExpenseModal
           categories={categories}
+          trips={trips}
           onSave={handleSave}
           onClose={closeModal}
           editExpense={editExpense}
           initialCategory={!editExpense ? prefillData?.category : undefined}
           initialNote={!editExpense ? prefillData?.note : undefined}
           initialTripId={!editExpense ? prefillData?.tripId : undefined}
-          tripContext={!editExpense && prefillData?.tripId
-            ? trips.find(t => t.id === prefillData.tripId)?.title
-            : undefined}
         />
       )}
 

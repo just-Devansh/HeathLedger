@@ -30,6 +30,10 @@ export function useLongPress({ delay = 450 } = {}) {
       startRef.current = { x: e.clientX, y: e.clientY }
       clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => {
+        // Clear any text the browser started selecting during the hold before the
+        // detail popup opens — belt-and-braces alongside the CSS user-select/
+        // touch-callout rules on the card itself.
+        try { window.getSelection?.()?.removeAllRanges?.() } catch { /* ignore */ }
         cbRef.current?.()
         startRef.current = null
       }, delay)

@@ -1,10 +1,17 @@
 // Google Drive OAuth via Google Identity Services (GIS) token model.
 // No backend required — access tokens obtained client-side.
-// Scope: drive.appdata (private app folder only, invisible to user in Drive UI).
+//
+// Scopes (both non-sensitive — no Google verification review required):
+//   • drive.appdata — hidden app-private folder, used for the JSON backup.
+//   • drive.file    — per-file access to files/folders THIS app creates, used for
+//                     the user-visible "Heath Ledger / Monthly Summaries" images.
+// drive.file only ever exposes files the app itself made; it cannot read the
+// user's other Drive content.
 
 import { db } from './db'
 
-const SCOPES = 'https://www.googleapis.com/auth/drive.appdata'
+export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
+const SCOPES = `https://www.googleapis.com/auth/drive.appdata ${DRIVE_FILE_SCOPE}`
 export const DRIVE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 
 // Returns a Promise resolving with the GIS token response.
@@ -47,7 +54,12 @@ export async function getStoredToken() {
 
 export async function storeToken(response) {
   const expiresAt = Date.now() + ((response.expires_in ?? 3600) * 1000) - 60_000
-  await db.settings.put({ key: 'driveToken', value: { access_token: response.access_token, expiresAt } })
+  // Persist the granted scope string so we can tell whether an existing token is
+  // allowed to write user-visible images (drive.file) without probing the API.
+  await db.settings.put({
+    key: 'driveToken',
+    value: { access_token: response.access_token, expiresAt, scope: response.scope ?? '' },
+  })
 }
 
 export async function clearDriveData() {
@@ -55,11 +67,35 @@ export async function clearDriveData() {
     db.settings.delete('driveToken'),
     db.settings.delete('driveEnabled'),
     db.settings.delete('driveLastBackup'),
+    db.settings.delete('driveImageMonths'),
   ])
 }
 
 export function isTokenValid(token) {
   return !!(token?.access_token && Date.now() < (token.expiresAt ?? 0))
+}
+
+// Was drive.file actually granted on this token? Tokens issued before the image
+// feature existed only carry drive.appdata, so this stays false until the user
+// reconnects once and re-consents.
+export function tokenHasDriveFile(token) {
+  return !!token?.scope && token.scope.split(' ').includes(DRIVE_FILE_SCOPE)
+}
+
+// ── Monthly summary image upload bookkeeping ────────────────────────────────────
+// Records 'YYYY-MM' keys already uploaded so repeated app opens never re-upload.
+// The Drive-side existence check is the ultimate guard (covers multi-device); this
+// is just a fast local skip.
+
+export async function getUploadedImageMonths() {
+  const row = await db.settings.get('driveImageMonths')
+  return Array.isArray(row?.value) ? row.value : []
+}
+
+export async function addUploadedImageMonth(key) {
+  const current = await getUploadedImageMonths()
+  if (current.includes(key)) return
+  await db.settings.put({ key: 'driveImageMonths', value: [...current, key] })
 }
 
 // ── Drive settings ─────────────────────────────────────────────────────────────

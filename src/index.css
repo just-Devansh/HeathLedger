@@ -116,6 +116,24 @@
   animation: emptyStateIn 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.08s both;
 }
 
+/* Long-press surfaces (expense cards + detail sheet): suppress the browser's
+   native text-selection and iOS callout that a press-and-hold would otherwise
+   trigger. Scoped to these elements only — the rest of the app stays selectable. */
+.no-long-press-select {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Opt back in for genuine user content inside an otherwise locked surface. */
+.allow-select {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* Remove number input spinners — Chrome, Safari, Edge */
 input[type=number]::-webkit-outer-spin-button,
 input[type=number]::-webkit-inner-spin-button {

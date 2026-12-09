@@ -152,7 +152,7 @@ function buildTemplate({ breakdown, total, monthExpenses, theme, now }) {
           margin: 0 0 10px;
           letter-spacing: -0.035em;
           line-height: 1.0;
-        ">Phirse Kharcha?</h1>
+        ">Phir Aagaya?</h1>
         <p style="
           font-family: ${pjs};
           font-size: 14px;
@@ -180,7 +180,7 @@ function buildTemplate({ breakdown, total, monthExpenses, theme, now }) {
           color: rgba(255,255,255,0.58);
           text-transform: uppercase;
           margin: 0 0 16px;
-        ">This month's damage</p>
+        ">This month's total</p>
         <p style="
           font-family: ${sg};
           font-size: 60px;

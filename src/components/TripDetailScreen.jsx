@@ -405,8 +405,7 @@ export default function TripDetailScreen({
                       />
                     )}
                     <div
-                      className="flex items-center gap-3 px-4 py-3.5"
-                      style={{ WebkitUserSelect: 'none', userSelect: 'none' }}
+                      className="flex items-center gap-3 px-4 py-3.5 no-long-press-select"
                       onPointerDown={lp.start(() => onLongPress?.(exp))}
                       onPointerUp={lp.cancel}
                       onPointerLeave={lp.cancel}

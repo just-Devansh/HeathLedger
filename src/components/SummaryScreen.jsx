@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react'
-import { Wallet, ImageDown, Sparkles, ChevronRight, Compass } from 'lucide-react'
+import { Wallet, ImageDown, Sparkles } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import { getIcon } from '../utils/icons'
 import PageHeader from './PageHeader'
 import CategoryDrilldownSheet from './CategoryDrilldownSheet'
 import InsightsScreen from './InsightsScreen'
 import { monthYearLabel } from '../utils/dateFormat'
+import { expensesForMonth, computeBreakdown, pickSecondaryHighlight } from '../utils/summary'
 
 function formatAmount(n) {
   return n.toLocaleString('en-IN')
 }
 
-export default function SummaryScreen({ expenses, categories, trips, onDrilldownOpen, onDrilldownClose, onRegisterDrilldownClose, onOpenTrips, onLongPress }) {
+export default function SummaryScreen({ expenses, categories, onDrilldownOpen, onDrilldownClose, onRegisterDrilldownClose, onLongPress }) {
   const { theme, isDark, paletteId } = useTheme()
   const [generating, setGenerating] = useState(false)
   const [drilldownCat, setDrilldownCat] = useState(null)
@@ -51,47 +52,20 @@ export default function SummaryScreen({ expenses, categories, trips, onDrilldown
     }
   }
 
-  const { total, breakdown, monthExpenses } = useMemo(() => {
+  const { total, breakdown, monthExpenses, secondary } = useMemo(() => {
     const now = new Date()
-    const monthExpenses = expenses.filter(exp => {
-      const d = new Date(exp.date)
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
-    })
-
-    const total = monthExpenses.reduce((sum, e) => sum + e.amount, 0)
-
-    const byCategory = {}
-    for (const exp of monthExpenses) {
-      // Group by categoryId for migrated expenses; fall back to category string for legacy.
-      const key = exp.categoryId ?? exp.category ?? 'Unknown'
-      byCategory[key] = (byCategory[key] || 0) + exp.amount
-    }
-
-    const catById = Object.fromEntries((categories ?? []).map(c => [c.id, c]))
-    const breakdown = Object.entries(byCategory)
-      .map(([key, amount]) => {
-        const cat = catById[key]
-        return {
-          key,
-          name: cat?.name ?? key,
-          icon: cat?.icon ?? 'box',
-          amount,
-          percentage: total > 0 ? (amount / total) * 100 : 0,
-        }
-      })
-      .sort((a, b) => b.amount - a.amount)
-
-    return { total, breakdown, monthExpenses }
+    const monthExpenses = expensesForMonth(expenses, now.getFullYear(), now.getMonth())
+    const { total, breakdown } = computeBreakdown(monthExpenses, categories)
+    const secondary = pickSecondaryHighlight(monthExpenses, categories)
+    return { total, breakdown, monthExpenses, secondary }
   }, [expenses, categories])
-
-  const biggest = breakdown[0]
 
   return (
     <div className="max-w-[480px] mx-auto px-4 pb-[100px]">
       <PageHeader
         animate
         label="Heath Ledger ✦"
-        title="Phirse Kharcha?"
+        title="Phir Aagaya?"
         subtitle={monthYearLabel(new Date())}
         right={
           <button
@@ -135,14 +109,14 @@ export default function SummaryScreen({ expenses, categories, trips, onDrilldown
         }}
       >
         <p className="text-xs font-semibold uppercase mb-2" style={{ color: theme.mutedText, letterSpacing: '0.12em' }}>
-          This month's damage
+          This month's total
         </p>
         <p className="font-numeric" style={{ color: '#ffffff', fontSize: '2.75rem', fontWeight: 700, lineHeight: 1 }}>
           ₹{formatAmount(total)}
         </p>
-        {biggest ? (
+        {secondary ? (
           <p className="text-xs mt-2.5 font-medium" style={{ color: theme.mutedText, letterSpacing: '0.01em' }}>
-            Biggest: {biggest.name} — ₹{formatAmount(biggest.amount)}
+            Top spend: {secondary.name} — ₹{formatAmount(secondary.amount)}
           </p>
         ) : (
           <p className="text-xs mt-2.5" style={{ color: theme.mutedText }}>
@@ -175,34 +149,6 @@ export default function SummaryScreen({ expenses, categories, trips, onDrilldown
             </p>
             <p className="text-xs mt-0.5 truncate" style={{ color: theme.textFaint }}>
               Cool stats :p
-            </p>
-          </div>
-        </button>
-
-        <button
-          onClick={onOpenTrips}
-          className="flex-1 min-w-0 flex items-center gap-2.5 px-3 py-4 active:scale-[0.98] transition-transform overflow-hidden"
-          style={{
-            background: theme.surface,
-            borderRadius: 'var(--r-card)',
-            border: `1px solid rgba(${theme.shadowRgb}, 0.10)`,
-            boxShadow: `0 2px 12px rgba(${theme.shadowRgb}, 0.06)`,
-          }}
-        >
-          <div
-            className="w-8 h-8 flex items-center justify-center rounded-xl flex-shrink-0"
-            style={{ background: `rgba(${theme.shadowRgb}, 0.08)` }}
-          >
-            <Compass size={15} color={theme.primary} />
-          </div>
-          <div className="min-w-0 text-left">
-            <p className="text-sm font-bold leading-tight truncate" style={{ color: theme.heading }}>
-              Trips
-            </p>
-            <p className="text-xs mt-0.5 truncate" style={{ color: theme.textFaint }}>
-              {(trips ?? []).length > 0
-                ? `${(trips ?? []).length} ${(trips ?? []).length === 1 ? 'trip' : 'trips'}`
-                : 'Your travels'}
             </p>
           </div>
         </button>

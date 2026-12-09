@@ -126,8 +126,7 @@ export default function CategoryDrilldownSheet({ category, monthExpenses, onClos
                 <div key={exp.id}>
                   {i > 0 && <div style={{ height: '1px', background: theme.border }} />}
                   <div
-                    className="flex items-center justify-between py-4 gap-4"
-                    style={{ WebkitUserSelect: 'none', userSelect: 'none' }}
+                    className="flex items-center justify-between py-4 gap-4 no-long-press-select"
                     onPointerDown={lp.start(() => onLongPress?.(exp))}
                     onPointerUp={lp.cancel}
                     onPointerLeave={lp.cancel}

@@ -1,15 +1,25 @@
-import { useState } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
+import { MapPin, X } from 'lucide-react'
 import { inferCategory } from '../utils/categoryMapper'
 import { useTheme } from '../context/ThemeContext'
 import { getIcon } from '../utils/icons'
+import { toDateInputValue } from '../utils/dateFormat'
+import { getActiveTrip } from '../utils/trips'
 
 function todayString() {
-  const d = new Date()
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-  ].join('-')
+  return toDateInputValue(new Date())
+}
+
+// 'YYYY-MM-DD' (date-input value) → a local Date at midnight (never UTC-parsed).
+function parseInputDate(dateStr) {
+  return new Date(dateStr + 'T00:00:00')
+}
+
+// Local calendar-date string for an expense's stored ISO timestamp. This is the
+// value the date picker must show when editing — using the stored UTC date here
+// is what caused expenses to refuse to move across midnight.
+function expenseLocalDate(expense) {
+  return toDateInputValue(new Date(expense.date))
 }
 
 function fmtDateDisplay(isoDate) {
@@ -32,9 +42,13 @@ function resolveCatId(nameOrId, categories) {
   return byName?.id ?? null
 }
 
-export default function AddExpenseModal({ categories, onSave, onClose, editExpense, initialCategory, initialNote, initialTripId, tripContext }) {
+export default function AddExpenseModal({ categories, trips, onSave, onClose, editExpense, initialCategory, initialNote, initialTripId }) {
   const { theme, isDark } = useTheme()
   const isEditing = !!editExpense
+
+  // An "explicit" trip is one the user chose by opening Add-Expense from inside a
+  // trip. It should stick regardless of date, unlike the auto-detected active trip.
+  const isExplicitTrip = !isEditing && !!initialTripId
 
   const [amount, setAmount] = useState(() =>
     isEditing ? String(editExpense.amount) : ''
@@ -50,9 +64,36 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
   })
   const [note, setNote] = useState(() => isEditing ? editExpense.note : (initialNote || ''))
   const [date, setDate] = useState(() =>
-    isEditing ? editExpense.date.split('T')[0] : todayString()
+    isEditing ? expenseLocalDate(editExpense) : todayString()
   )
-  const tripId = isEditing ? editExpense.tripId : (initialTripId ?? null)
+
+  // Trip association. Defaults to the active trip for the selected date on a
+  // normal add, the explicit trip when adding from inside a trip, or the stored
+  // trip when editing. `tripTouched` stops the date-follow effect once the user
+  // deliberately attaches/detaches so their choice is never overridden.
+  const [tripId, setTripId] = useState(() => {
+    if (isEditing) return editExpense.tripId ?? null
+    if (isExplicitTrip) return initialTripId
+    return getActiveTrip(trips, parseInputDate(todayString()))?.id ?? null
+  })
+  const [tripTouched, setTripTouched] = useState(false)
+
+  // Active trip for whatever date is currently selected.
+  const dateActiveTrip = useMemo(
+    () => getActiveTrip(trips, parseInputDate(date)),
+    [trips, date]
+  )
+
+  // On a normal add, keep the association in sync with the selected date until
+  // the user takes manual control. Editing and explicit-trip adds opt out.
+  const firstRun = useRef(true)
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return }
+    if (isEditing || isExplicitTrip || tripTouched) return
+    setTripId(dateActiveTrip?.id ?? null)
+  }, [dateActiveTrip, isEditing, isExplicitTrip, tripTouched])
+
+  const attachedTrip = (trips ?? []).find(t => t.id === tripId) ?? null
 
   function handleNoteChange(e) {
     const val = e.target.value
@@ -67,7 +108,7 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
     if (!isEditing) localStorage.setItem('heath_ledger_last_category', categoryId)
 
     let isoDate
-    if (isEditing && date === editExpense.date.split('T')[0]) {
+    if (isEditing && date === expenseLocalDate(editExpense)) {
       // Date unchanged — preserve the original timestamp so the card doesn't shift position.
       isoDate = editExpense.date
     } else if (date === todayString()) {
@@ -76,8 +117,9 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
     } else {
       // Past date → end of day (appears at top of that day, as the last expense).
       // Future date → start of day (appears at top of that day, as the first expense).
-      const expDay   = new Date(date + 'T00:00:00').getTime()
-      const todayDay = new Date(todayString() + 'T00:00:00').getTime()
+      // Build both ends from the same local-midnight date so no UTC shift occurs.
+      const expDay   = parseInputDate(date).getTime()
+      const todayDay = parseInputDate(todayString()).getTime()
       isoDate = expDay < todayDay
         ? new Date(date + 'T23:59:59').toISOString()
         : new Date(date + 'T00:00:00').toISOString()
@@ -90,6 +132,9 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
       note: note.trim(),
       date: isoDate,
     }
+    // Preserve any fields the modal doesn't manage (e.g. recurringRuleId) on edit.
+    if (isEditing && editExpense.recurringRuleId) expense.recurringRuleId = editExpense.recurringRuleId
+    if (isEditing && editExpense.generatedAt) expense.generatedAt = editExpense.generatedAt
     if (tripId) expense.tripId = tripId
     onSave(expense)
     onClose()
@@ -113,11 +158,6 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
             <h2 className="text-lg font-semibold" style={{ color: theme.text }}>
               {isEditing ? 'Edit Expense' : 'Add Expense'}
             </h2>
-            {tripContext && !isEditing && (
-              <p className="text-xs font-medium mt-0.5" style={{ color: theme.primary }}>
-                ✈ {tripContext}
-              </p>
-            )}
           </div>
           <button
             type="button"
@@ -195,6 +235,42 @@ export default function AddExpenseModal({ categories, onSave, onClose, editExpen
                 ))}
               </div>
             </div>
+
+            {/* Trip association — appears when attached to a trip, or when a trip
+                is active for the selected date and could be attached. */}
+            {attachedTrip ? (
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-full min-w-0"
+                  style={{ background: theme.primary, color: theme.primaryText }}
+                >
+                  <MapPin size={13} style={{ flexShrink: 0 }} />
+                  <span className="text-sm font-medium truncate" style={{ maxWidth: 200 }}>
+                    {attachedTrip.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setTripId(null); setTripTouched(true) }}
+                    className="flex items-center justify-center active:scale-75 transition-transform flex-shrink-0"
+                    style={{ color: theme.primaryText, opacity: 0.8, marginLeft: 2 }}
+                    aria-label={`Remove from ${attachedTrip.title}`}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <span className="text-xs" style={{ color: theme.textFaint }}>Added to trip</span>
+              </div>
+            ) : dateActiveTrip ? (
+              <button
+                type="button"
+                onClick={() => { setTripId(dateActiveTrip.id); setTripTouched(true) }}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium self-start active:scale-95 transition-transform"
+                style={{ border: `1.5px dashed ${theme.border}`, color: theme.textMuted, background: 'transparent' }}
+              >
+                <MapPin size={13} style={{ flexShrink: 0 }} />
+                Add to {dateActiveTrip.title}
+              </button>
+            ) : null}
 
             <input
               type="text"

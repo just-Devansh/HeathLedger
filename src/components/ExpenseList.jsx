@@ -30,16 +30,18 @@ function groupByDate(expenses) {
     const d = new Date(exp.date)
     const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
     if (key !== lastKey) {
-      groups.push({ key, label: getDayLabel(exp.date), items: [exp] })
+      groups.push({ key, label: getDayLabel(exp.date), items: [exp], total: exp.amount })
       lastKey = key
     } else {
-      groups[groups.length - 1].items.push(exp)
+      const g = groups[groups.length - 1]
+      g.items.push(exp)
+      g.total += exp.amount
     }
   }
   return groups
 }
 
-export default function ExpenseList({ expenses, categories, onEdit, onDelete, onLongPress }) {
+export default function ExpenseList({ expenses, categories, onEdit, onDelete, onLongPress, showDayTotals = false }) {
   const { theme } = useTheme()
   const idToCategory = Object.fromEntries((categories ?? []).map(c => [c.id, c]))
   const groups = useMemo(() => groupByDate(expenses), [expenses])
@@ -97,27 +99,39 @@ export default function ExpenseList({ expenses, categories, onEdit, onDelete, on
             <div style={{ height: '1px', background: theme.border, margin: '12px 0' }} />
           )}
           <div
-            className="flex items-center justify-between"
+            className="flex items-center justify-between gap-3"
             style={{ margin: '16px 8px 8px' }}
           >
-            <p className="text-xs font-medium" style={{ color: theme.textMuted }}>
+            <p className="text-xs font-medium flex-shrink-0" style={{ color: theme.textMuted }}>
               {group.label}
             </p>
-            {groupIdx === 0 && (
-              <p
-                className="text-[15px] font-bold tabular-nums"
-                style={{
-                  color: theme.gradEnd,
-                  letterSpacing: '-0.02em',
-                  border: `1.5px solid ${theme.gradEnd}`,
-                  borderRadius: 'var(--r-element)',
-                  padding: '2px 10px',
-                  marginRight: '-8px',
-                }}
-              >
-                ₹{formatAmount(tabTotal)}
-              </p>
-            )}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* Per-day total (Week/Month only) — subtle, lets you spot expensive days */}
+              {showDayTotals && (
+                <p
+                  className="text-[13px] font-semibold tabular-nums truncate"
+                  style={{ color: theme.textMuted, letterSpacing: '-0.01em', opacity: 0.85 }}
+                >
+                  ₹{formatAmount(group.total)}
+                </p>
+              )}
+              {/* Aggregate for the whole tab (Today/Week/Month) — pinned to the first heading */}
+              {groupIdx === 0 && (
+                <p
+                  className="text-[15px] font-bold tabular-nums flex-shrink-0"
+                  style={{
+                    color: theme.gradEnd,
+                    letterSpacing: '-0.02em',
+                    border: `1.5px solid ${theme.gradEnd}`,
+                    borderRadius: 'var(--r-element)',
+                    padding: '2px 10px',
+                    marginRight: '-8px',
+                  }}
+                >
+                  ₹{formatAmount(tabTotal)}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col gap-3">
@@ -127,14 +141,12 @@ export default function ExpenseList({ expenses, categories, onEdit, onDelete, on
               return (
                 <div
                   key={exp.id}
-                  className="flex items-center justify-between p-4 rounded-2xl"
+                  className="flex items-center justify-between p-4 rounded-2xl no-long-press-select"
                   style={{
                     background: theme.cardBg,
                     boxShadow: `0 2px 12px rgba(${theme.shadowRgb},0.10)`,
                     position: 'relative',
                     zIndex: isMenuOpen || isConfirming ? 11 : 'auto',
-                    WebkitUserSelect: 'none',
-                    userSelect: 'none',
                   }}
                   onPointerDown={lp.start(() => onLongPress?.(exp))}
                   onPointerUp={lp.cancel}

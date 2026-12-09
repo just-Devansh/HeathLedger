@@ -89,7 +89,7 @@ export default function ExpenseDetailsSheet({ expense, categories, trips, onClos
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[480px] mx-auto"
+        className="w-full max-w-[480px] mx-auto no-long-press-select"
         style={{
           borderRadius: '24px 24px 0 0',
           background: theme.cardBg,
@@ -154,6 +154,7 @@ export default function ExpenseDetailsSheet({ expense, categories, trips, onClos
             <Row label="Description">
               {expense.note ? (
                 <p
+                  className="allow-select"
                   style={{
                     color: theme.heading,
                     fontSize: '0.9375rem',
@@ -164,6 +165,7 @@ export default function ExpenseDetailsSheet({ expense, categories, trips, onClos
                 >
                   {expense.note}
                 </p>
+
               ) : (
                 <p className="text-sm italic" style={{ color: theme.textFaint }}>No description</p>
               )}

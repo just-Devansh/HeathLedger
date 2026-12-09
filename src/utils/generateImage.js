@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas'
-import { monthYearLabel, fullDateLabel, dayMonthLabel } from './dateFormat'
+import { monthYearLabel, fullDateLabel, dayMonthLabel, monthName as monthNameOf } from './dateFormat'
+import { expensesForMonth, computeBreakdown, pickSecondaryHighlight } from './summary'
 
 function fmt(n) {
   return '₹' + Math.round(n).toLocaleString('en-IN')
@@ -9,7 +10,7 @@ function fmt(n) {
 // Handles amounts up to ₹9,99,999 at the font sizes used below.
 const AMOUNT_COL = 90
 
-function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, now, paletteActive }) {
+function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, monthDate, generatedAt, secondary, daysForAvg, paletteActive }) {
   const accent     = theme.primary
   const gradEnd    = theme.gradEnd || theme.secondary
   const gradientBg = theme.gradientBg
@@ -26,7 +27,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
   const pjs = `'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`
   const sg  = `'Space Grotesk', system-ui, -apple-system, sans-serif`
 
-  const genDate = fullDateLabel(now)
+  const genDate = fullDateLabel(generatedAt)
 
   // Switch to 2-column grid when there are many categories
   const twoCol = breakdown.length > 5
@@ -42,9 +43,11 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
   const maxDayEntry = Object.values(byDay).sort((a, b) => b.total - a.total)[0]
   const maxDayLabel = maxDayEntry ? dayMonthLabel(maxDayEntry.date).toUpperCase() : '—'
   const maxDayAmt   = maxDayEntry ? fmt(maxDayEntry.total) : '—'
-  const daysElapsed = now.getDate()
-  const avgExpense  = daysElapsed > 1
-    ? fmt((total - (maxDayEntry?.total ?? 0)) / (daysElapsed - 1))
+  // Average of the "ordinary" days — the single most-expensive day is excluded so
+  // one blowout doesn't skew it. daysForAvg is days-elapsed for the current month,
+  // or the full day count for a completed historical month.
+  const avgExpense  = daysForAvg > 1
+    ? fmt((total - (maxDayEntry?.total ?? 0)) / (daysForAvg - 1))
     : '—'
 
   function statChip({ topLabel, value, sub }) {
@@ -228,7 +231,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
           padding-bottom: 4px;
           letter-spacing: -0.03em;
           display: block;
-        ">Phirse Kharcha?</h1>
+        ">Phir Aagaya?</h1>
         <p style="
           font-family: ${pjs};
           font-size: 13px;
@@ -238,7 +241,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
           margin: 0;
           padding-bottom: 4px;
           display: block;
-        ">${monthYearLabel(now)}</p>
+        ">${monthYearLabel(monthDate)}</p>
       </div>
 
       <div style="height: 1px; background: ${divider}; margin-bottom: 26px;"></div>
@@ -262,7 +265,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
           margin: 0 0 2px;
           padding-bottom: 2px;
           display: block;
-        ">This month's damage</p>
+        ">This month's total</p>
         <p style="
           font-family: ${sg};
           font-size: 54px;
@@ -274,7 +277,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
           letter-spacing: -0.025em;
           display: block;
         ">${fmt(total)}</p>
-        ${breakdown[0] ? `
+        ${secondary ? `
           <p style="
             font-family: ${pjs};
             font-size: 11px;
@@ -285,7 +288,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
             padding-bottom: 4px;
             letter-spacing: 0.01em;
             display: block;
-          ">Biggest: ${breakdown[0].name} — ${fmt(breakdown[0].amount)}</p>
+          ">Top spend: ${secondary.name} — ${fmt(secondary.amount)}</p>
         ` : ''}
       </div>
 
@@ -345,46 +348,36 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, n
   `
 }
 
-export async function generateMonthlyImage({ expenses, categories, theme, isDark, paletteActive = false }) {
-  const now = new Date()
-  const idToCategory = Object.fromEntries((categories ?? []).map(c => [c.id, c]))
+// Core renderer — builds the off-screen template for the given month and returns
+// a PNG Blob plus naming metadata. Shared by the UI download/share action and the
+// automatic Google Drive upload so both produce the identical, real image.
+//
+// `monthDate` is any Date inside the target month (defaults to the current month).
+export async function renderMonthlyImageBlob({ expenses, categories, theme, isDark, paletteActive = false, monthDate = new Date() }) {
+  const year  = monthDate.getFullYear()
+  const month = monthDate.getMonth()
+  const now   = new Date()
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth()
 
-  const monthExpenses = expenses.filter(exp => {
-    const d = new Date(exp.date)
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
-  })
+  const monthExpenses = expensesForMonth(expenses, year, month)
+  const { total, breakdown } = computeBreakdown(monthExpenses, categories)
+  const secondary = pickSecondaryHighlight(monthExpenses, categories)
 
-  const total = monthExpenses.reduce((sum, e) => sum + e.amount, 0)
-
-  const byCategory = {}
-  for (const exp of monthExpenses) {
-    const key = exp.categoryId ?? exp.category ?? 'Unknown'
-    byCategory[key] = (byCategory[key] || 0) + exp.amount
-  }
-
-  const breakdown = Object.entries(byCategory)
-    .map(([key, amount]) => {
-      const cat = idToCategory[key]
-      return {
-        name: cat?.name ?? key,
-        amount,
-        percentage: total > 0 ? (amount / total) * 100 : 0,
-      }
-    })
-    .sort((a, b) => b.amount - a.amount)
+  // Current month → average over days elapsed so far. Past month → over all its days.
+  const daysForAvg = isCurrentMonth ? now.getDate() : new Date(year, month + 1, 0).getDate()
 
   const container = document.createElement('div')
   container.style.cssText = 'position:fixed;top:-9999px;left:-9999px;pointer-events:none;z-index:-999;'
-  container.innerHTML = buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, now, paletteActive })
+  container.innerHTML = buildExportTemplate({
+    breakdown, total, monthExpenses, theme, isDark,
+    monthDate, generatedAt: now, secondary, daysForAvg, paletteActive,
+  })
   document.body.appendChild(container)
 
   const bgColor = paletteActive ? theme.pageBg : (isDark ? '#0a0a0a' : theme.pageBg)
-  const monthName = now.toLocaleDateString('en-US', { month: 'long' })
-  const filename = `${monthName}-${now.getFullYear()}-Report-Heath-Ledger.png`
 
   try {
     const el = container.firstElementChild
-
     // Let the off-screen layout fully settle before measuring height
     await new Promise(r => setTimeout(r, 80))
 
@@ -401,28 +394,34 @@ export async function generateMonthlyImage({ expenses, categories, theme, isDark
     })
 
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-
-    const file = new File([blob], filename, { type: 'image/png' })
-    if (
-      typeof navigator.share === 'function' &&
-      typeof navigator.canShare === 'function' &&
-      navigator.canShare({ files: [file] })
-    ) {
-      await navigator.share({
-        files: [file],
-        title: 'Heath Ledger — Monthly Summary',
-      })
-    } else {
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    }
+    return { blob, total, monthName: monthNameOf(monthDate), year }
   } finally {
     document.body.removeChild(container)
+  }
+}
+
+export async function generateMonthlyImage({ expenses, categories, theme, isDark, paletteActive = false, monthDate = new Date() }) {
+  const { blob, monthName, year } = await renderMonthlyImageBlob({ expenses, categories, theme, isDark, paletteActive, monthDate })
+  const filename = `${monthName}-${year}-Report-Heath-Ledger.png`
+
+  const file = new File([blob], filename, { type: 'image/png' })
+  if (
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    await navigator.share({
+      files: [file],
+      title: 'Heath Ledger — Monthly Summary',
+    })
+  } else {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
   }
 }
