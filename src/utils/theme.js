@@ -278,6 +278,13 @@ export const PAGE_BGS = Object.fromEntries(
 
 // ── Palettes ──────────────────────────────────────────────────────────────────
 
+// Subtle grayscale paper grain, layered over a flat colour to give a "textured"
+// surface. Kept as a tiled SVG data-URI so it needs no asset. Only used in the
+// live app (via `pageBg`); exports fall back to the flat `bgColor` so html2canvas
+// never has to rasterise the SVG filter.
+const PAPER_NOISE =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E\")"
+
 export const PALETTE_DEFS = [
   {
     id: 'forest',
@@ -310,34 +317,34 @@ export const PALETTE_DEFS = [
     dangerSurface: 'rgba(239,68,68,0.15)',
   },
   {
-    id: 'retro',
-    label: 'Retro Pop',
-    bgColor: '#C63C6A',
-    fgColor: '#FFD95A',
-    primaryText: '#5C1530',
-    dangerColor: '#3D0014',
-    pageBg: '#C63C6A',
-    cardBg: '#B83562',
-    inputBg: '#a82d58',
-    surface: '#d4456f',
-    border: 'rgba(255,217,90,0.22)',
-    text: '#FFD95A',
-    textMuted: 'rgba(255,217,90,0.72)',
-    textFaint: 'rgba(255,217,90,0.48)',
-    primary: '#FFD95A',
-    accent: '#FFE27A',
-    secondary: '#FFE27A',
-    gradEnd: '#FFF0AA',
-    gradientBg: 'linear-gradient(135deg, #a01e53, #c63c6a, #d44478)',
-    mutedText: 'rgba(255,217,90,0.6)',
-    heading: '#FFE27A',
-    shadowRgb: '198,60,106',
-    heroShadow: '0 8px 32px rgba(198,60,106,0.5), 0 0 0 1px rgba(255,217,90,0.15)',
-    glassBg: 'rgba(198,60,106,0.92)',
-    glassShadow: '0 10px 30px rgba(0,0,0,0.35)',
-    filterBg: 'rgba(184,53,98,0.95)',
-    modalBg: 'rgba(0,0,0,0.75)',
-    dangerSurface: 'rgba(0,0,0,0.25)',
+    id: 'christmas',
+    label: 'Christmas',
+    bgColor: '#E9DABE',
+    fgColor: '#C41E3A',
+    primaryText: '#FFF6EE',
+    dangerColor: '#B3141C',
+    pageBg: `${PAPER_NOISE}, #E9DABE`,
+    cardBg: '#F7EFDD',
+    inputBg: '#E1D0AE',
+    surface: '#EEE1C7',
+    border: 'rgba(122,70,40,0.18)',
+    text: '#352414',
+    textMuted: 'rgba(53,36,20,0.62)',
+    textFaint: 'rgba(53,36,20,0.42)',
+    primary: '#C41E3A',
+    accent: '#B81D36',
+    secondary: '#9E1529',
+    gradEnd: '#E05A4E',
+    gradientBg: 'linear-gradient(135deg, #9E1529, #C41E3A, #E05A4E)',
+    mutedText: 'rgba(255,246,238,0.85)',
+    heading: '#2E1D12',
+    shadowRgb: '196,30,58',
+    heroShadow: '0 8px 32px rgba(196,30,58,0.32), 0 0 0 1px rgba(196,30,58,0.14)',
+    glassBg: 'rgba(233,218,190,0.82)',
+    glassShadow: '0 10px 30px rgba(122,70,40,0.20), 0 0 0 1px rgba(255,255,255,0.45)',
+    filterBg: 'rgba(233,218,190,0.62)',
+    modalBg: 'rgba(40,20,10,0.5)',
+    dangerSurface: 'rgba(179,20,28,0.12)',
   },
   {
     id: 'midnight',

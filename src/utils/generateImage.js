@@ -15,7 +15,7 @@ function buildExportTemplate({ breakdown, total, monthExpenses, theme, isDark, m
   const gradEnd    = theme.gradEnd || theme.secondary
   const gradientBg = theme.gradientBg
 
-  const bg      = paletteActive ? theme.pageBg : (isDark ? '#0a0a0a' : theme.pageBg)
+  const bg      = paletteActive ? (theme.bgColor ?? theme.pageBg) : (isDark ? '#0a0a0a' : theme.pageBg)
   const cardBg  = paletteActive ? theme.cardBg : (isDark ? '#151515' : '#ffffff')
   const border  = paletteActive ? theme.border : (isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)')
   const text    = paletteActive ? theme.text    : (isDark ? '#f8fafc' : '#0f172a')
@@ -374,7 +374,7 @@ export async function renderMonthlyImageBlob({ expenses, categories, theme, isDa
   })
   document.body.appendChild(container)
 
-  const bgColor = paletteActive ? theme.pageBg : (isDark ? '#0a0a0a' : theme.pageBg)
+  const bgColor = paletteActive ? (theme.bgColor ?? theme.pageBg) : (isDark ? '#0a0a0a' : theme.pageBg)
 
   try {
     const el = container.firstElementChild
