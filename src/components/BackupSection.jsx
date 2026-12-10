@@ -2,12 +2,16 @@ import { useState, useRef } from 'react'
 import { Download, Upload, Shield, ChevronDown } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import { exportBackup, validateBackup, applyBackup } from '../utils/storage'
+import { isIOS } from '../utils/platform'
 import DriveBackupSection from './DriveBackupSection'
 
 export default function BackupSection({ onRestoreComplete }) {
   const { theme } = useTheme()
   const fileInputRef = useRef(null)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  // Google Drive backup is disabled on iOS (OAuth popup limitations). There, the
+  // local JSON export/import is the backup method, so show it expanded by default.
+  const ios = isIOS()
+  const [advancedOpen, setAdvancedOpen] = useState(ios)
   const [pendingData, setPendingData] = useState(null)
   const [toast, setToast] = useState({ visible: false, message: '', error: false })
   const [restoring, setRestoring] = useState(false)
@@ -83,30 +87,34 @@ export default function BackupSection({ onRestoreComplete }) {
         </p>
       </div>
 
-      {/* Primary: Google Drive */}
-      <DriveBackupSection onRestoreComplete={onRestoreComplete} />
+      {/* Primary: Google Drive — hidden on iOS (OAuth popups don't work reliably there) */}
+      {!ios && <DriveBackupSection onRestoreComplete={onRestoreComplete} />}
 
-      {/* Advanced Backup — collapsible */}
-      <div className="mt-5">
+      {/* Local JSON backup. Collapsible on Android/desktop (Drive is primary there);
+          on iOS it's the primary method, so it's shown expanded and un-collapsed. */}
+      <div className={ios ? '' : 'mt-5'}>
         <button
           onClick={() => setAdvancedOpen(v => !v)}
           className="w-full flex items-center justify-between py-1 active:opacity-60 transition-opacity"
           aria-expanded={advancedOpen}
+          style={ios ? { pointerEvents: 'none' } : undefined}
         >
           <span
             className="text-xs uppercase tracking-wide font-medium"
             style={{ color: theme.textFaint }}
           >
-            Advanced Backup
+            {ios ? 'Local Backup' : 'Advanced Backup'}
           </span>
-          <ChevronDown
-            size={14}
-            color={theme.textFaint}
-            style={{
-              transform: advancedOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-              transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
-            }}
-          />
+          {!ios && (
+            <ChevronDown
+              size={14}
+              color={theme.textFaint}
+              style={{
+                transform: advancedOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 0.25s cubic-bezier(0.4,0,0.2,1)',
+              }}
+            />
+          )}
         </button>
 
         <div

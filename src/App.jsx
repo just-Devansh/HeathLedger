@@ -8,6 +8,7 @@ import {
 } from './utils/storage'
 import { syncRecurringExpenses } from './utils/recurringExpenses'
 import { getActiveTrip } from './utils/trips'
+import { isIOS } from './utils/platform'
 import {
   getDriveEnabled, getLastBackupTime, getStoredToken, isTokenValid,
   tokenHasDriveFile, getUploadedImageMonths, addUploadedImageMonth,
@@ -114,6 +115,9 @@ export default function App() {
       //      catch-up; a PWA can't run while closed, so we reconcile on open).
       ;(async () => {
         try {
+          // Google Drive backup is disabled on iOS — never touch Drive there, even
+          // if this device connected before the feature was removed from iOS.
+          if (isIOS()) return
           const [isDriveOn, lastBt, token] = await Promise.all([
             getDriveEnabled(), getLastBackupTime(), getStoredToken(),
           ])
@@ -200,6 +204,18 @@ export default function App() {
   useEffect(() => {
     filterIndexRef.current = FILTERS.indexOf(filter)
   }, [filter])
+
+  // The expenses tab is a fixed, self-scrolling shell, so lock the document while
+  // it's active — this stops iOS Safari from rubber-banding the whole page behind
+  // it (the root's min-height:100vh is taller than the 100dvh shell when the URL
+  // bar is showing). Summary scrolls via the body, so it's intentionally excluded.
+  useEffect(() => {
+    if (activeTab !== 'expenses') return
+    const html = document.documentElement
+    const prev = html.style.overflow
+    html.style.overflow = 'hidden'
+    return () => { html.style.overflow = prev }
+  }, [activeTab])
 
   function handleTouchMove(e) {
     if (!touchStartRef.current) return
@@ -461,7 +477,10 @@ export default function App() {
       {activeTab === 'expenses' && (
         <div
           ref={expensesContainerRef}
-          style={{ height: '100dvh', display: 'flex', flexDirection: 'column', touchAction: 'pan-y' }}
+          style={{
+            position: 'fixed', top: 0, left: 0, right: 0,
+            height: '100dvh', display: 'flex', flexDirection: 'column', touchAction: 'pan-y',
+          }}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -585,7 +604,7 @@ export default function App() {
               {[todayExpenses, weekExpenses, monthExpenses].map((exps, i) => (
                 <div
                   key={i}
-                  style={{ width: '33.333%', flexShrink: 0, height: '100%', overflowY: 'auto' }}
+                  style={{ width: '33.333%', flexShrink: 0, height: '100%', overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}
                 >
                   <div className="max-w-[480px] mx-auto px-4 pb-[100px]">
                     <ExpenseList
