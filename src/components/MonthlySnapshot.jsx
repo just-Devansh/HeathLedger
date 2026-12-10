@@ -17,7 +17,7 @@ function formatAmount(n) {
 // page's visual language (hero total card + category breakdown) but for one
 // specific historical month. All numbers come from the real stored expenses of
 // that month — passed in already filtered — so they reconcile with the total.
-export default function MonthlySnapshot({ monthExpenses, categories, year, month }) {
+export default function MonthlySnapshot({ monthExpenses, categories, year, month, onCategoryClick }) {
   const { theme, isDark, paletteId } = useTheme()
   const [generating, setGenerating] = useState(false)
 
@@ -122,12 +122,14 @@ export default function MonthlySnapshot({ monthExpenses, categories, year, month
             {breakdown.map(({ key, name, icon, amount, percentage }) => (
               <div
                 key={key}
-                className={twoCol ? 'p-4 rounded-2xl md:p-3' : 'p-4 rounded-2xl'}
+                className={`${twoCol ? 'p-4 rounded-2xl md:p-3' : 'p-4 rounded-2xl'}${onCategoryClick ? ' active:scale-[0.97] transition-transform' : ''}`}
                 style={{
                   background: theme.cardBg,
                   border: `1px solid rgba(${theme.shadowRgb}, 0.18)`,
                   boxShadow: `0 2px 14px rgba(${theme.shadowRgb}, 0.09)`,
+                  cursor: onCategoryClick ? 'pointer' : 'default',
                 }}
+                onClick={onCategoryClick ? () => onCategoryClick({ key, name, icon, amount, percentage }) : undefined}
               >
                 <div className={`flex items-start justify-between mb-2.5 ${twoCol ? 'gap-3 md:gap-1.5' : 'gap-3'}`}>
                   <div className={`flex items-center min-w-0 ${twoCol ? 'gap-2.5 md:gap-2' : 'gap-2.5'}`}>

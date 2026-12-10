@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, X, ScrollText } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import ExpenseList from './ExpenseList'
 import MonthlySnapshot from './MonthlySnapshot'
+import CategoryDrilldownSheet from './CategoryDrilldownSheet'
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -40,6 +41,8 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
   const [selectedYear, setSelectedYear] = useState(null)
   const [selectedMonth, setSelectedMonth] = useState(null)
   const [slideDir, setSlideDir] = useState('forward')
+  // Category drilldown sheet (opened from a snapshot category card)
+  const [drilldownCat, setDrilldownCat] = useState(null)
 
   // Tracks how many history entries this component pushed (for internal nav).
   const histDepth = useRef(0)
@@ -49,8 +52,10 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
   // Keep view and onClose accessible in the popstate handler without stale closures.
   const viewRef = useRef('years')
   const onCloseRef = useRef(onClose)
+  const drilldownRef = useRef(null)
   useEffect(() => { viewRef.current = view }, [view])
   useEffect(() => { onCloseRef.current = onClose }, [onClose])
+  useEffect(() => { drilldownRef.current = drilldownCat }, [drilldownCat])
 
   // Register our back handler with App.jsx so the centralized popstate
   // delegates to us while the history tab is active.
@@ -62,6 +67,12 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
       // we skip here — the internal state was already updated by goBack().
       if (isUIBack.current) {
         isUIBack.current = false
+        return
+      }
+      // An open drilldown sheet absorbs the first back press.
+      if (drilldownRef.current) {
+        setDrilldownCat(null)
+        if (histDepth.current > 0) histDepth.current--
         return
       }
       const v = viewRef.current
@@ -145,6 +156,22 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
     setView('expenses')
     histDepth.current++
     history.pushState({ heathLedger: 'historyView', depth: histDepth.current }, '')
+  }
+
+  function openDrilldown(cat) {
+    setDrilldownCat(cat)
+    histDepth.current++
+    history.pushState({ heathLedger: 'historyView', depth: histDepth.current }, '')
+  }
+
+  function closeDrilldown() {
+    setDrilldownCat(null)
+    // Sync the browser stack when closed via the sheet UI (not hardware back).
+    if (histDepth.current > 0) {
+      histDepth.current--
+      isUIBack.current = true
+      history.back()
+    }
   }
 
   function goBack() {
@@ -379,6 +406,7 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
                   categories={categories}
                   year={selectedYear}
                   month={selectedMonth}
+                  onCategoryClick={openDrilldown}
                 />
               )
           )}
@@ -401,6 +429,15 @@ export default function HistoryScreen({ expenses, categories, onClose, onClosedB
 
       </div>
     </div>
+
+    {drilldownCat && (
+      <CategoryDrilldownSheet
+        category={drilldownCat}
+        monthExpenses={monthExpenses}
+        onClose={closeDrilldown}
+        onLongPress={onLongPress}
+      />
+    )}
     </>
   )
 }
